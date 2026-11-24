@@ -1,0 +1,9 @@
+# The box's SSH host key, made once on the data partition (the initramfs mounted it at /data).
+[Unit]
+Description=The SSH host key, kept on the data partition
+ConditionPathExists=!/data/x96/ssh/ssh_host_ed25519_key
+Before=sshd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -q -t ed25519 -N "" -C "" -f /data/x96/ssh/ssh_host_ed25519_key

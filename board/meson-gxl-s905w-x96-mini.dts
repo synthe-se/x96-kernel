@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * X96 Mini (S905W, 1 GB, 8 GB eMMC, microSD, SSV6051P Wi-Fi on SDIO): a clone of Amlogic's P281
+ * reference board. Its bootloader is ours (mainline U-Boot over the box's own BL2/BL30/BL31);
+ * BL31 lives at 0x05000000, which meson-gx.dtsi already keeps (secmon_reserved_alt), and U-Boot
+ * adds what it reads from the SoC.
+ */
+
+#include "meson-gxl-s905w-p281.dts"
+
+/ {
+	compatible = "x96,x96-mini", "amlogic,p281", "amlogic,s905w", "amlogic,meson-gxl";
+	model = "X96 Mini";
+};

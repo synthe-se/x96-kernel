@@ -1,0 +1,11 @@
+# The Ethernet, whatever udev names it (end0 by its place in the device tree): an address from
+# DHCP where there is a network, and always 192.168.2.77, the box's own on a cable straight to the
+# Mac (no DHCP there). Its name.local answered (mDNS).
+[Match]
+Type=ether
+
+[Network]
+DHCP=ipv4
+Address=192.168.2.77/24
+LinkLocalAddressing=yes
+MulticastDNS=yes
