@@ -38,3 +38,7 @@ sd name="base":
 # The SD card written by the box from its rescue (`just try`, then the card in), read back, the box restarted on it.
 install:
     bin/install.sh
+
+# A running box brought up to what was built, over SSH, then restarted: `just update <name>`.
+update name="base":
+    bin/update.sh {{name}}

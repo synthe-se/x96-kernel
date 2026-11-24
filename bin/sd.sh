@@ -13,7 +13,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 B="$REPO/build"
 NAME=${1:-base}
-CMDLINE="console=ttyAML0,115200 console=tty0 loglevel=4"
+CMDLINE="$(cat "$REPO/board/cmdline.txt")"
 for f in "$B/linux/Image" "$B/linux/meson-gxl-s905w-x96-mini.dtb" "$B/initramfs.cpio.gz" "$B/$NAME/rootfs.squashfs"; do
 	[ -s "$f" ] || { echo "missing $f" >&2; exit 1; }
 done

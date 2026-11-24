@@ -5,7 +5,8 @@
 # (run.log keeps it).
 # A product is a directory: `rootfs/` (its files, laid out as the box's root), `build.sh <root>`
 # (builds its programs on this machine and lays them under <root>), `defconfig` (packages beyond
-# the board's). None given: the board's system alone.
+# the board's), `users.table` (its users, Buildroot's makeusers format). None given: the board's
+# system alone.
 # Who may come in by SSH: $X96_HOME/keys/authorized_keys (made from ~/.ssh/id_ed25519.pub at first).
 # Out: build/<name>/rootfs.squashfs (name: the product directory's, or `base`).
 # Usage: bin/system.sh [product directory]
@@ -44,9 +45,14 @@ if [ -n "$PRODUCT" ]; then
 fi
 cat "$REPO/system/buildroot/base_defconfig" >"$OUT/defconfig"
 [ -z "$PRODUCT" ] || [ ! -s "$PRODUCT/defconfig" ] || cat "$PRODUCT/defconfig" >>"$OUT/defconfig"
+rm -f "$OUT/users.table"
+if [ -n "$PRODUCT" ] && [ -s "$PRODUCT/users.table" ]; then
+	cp "$PRODUCT/users.table" "$OUT/users.table"
+	echo 'BR2_ROOTFS_USERS_TABLES="/out/users.table"' >>"$OUT/defconfig"
+fi
 
 # one tree per set of packages; the downloads shared
-sum=$(cat "$OUT/defconfig" | shasum -a 256 | cut -c1-12)
+sum=$(grep -v "^BR2_ROOTFS_USERS_TABLES=" "$OUT/defconfig" | shasum -a 256 | cut -c1-12)
 docker volume create "x96-buildroot-$sum" >/dev/null
 docker volume create x96-buildroot-dl >/dev/null
 docker run --rm --platform linux/arm64 -v "x96-buildroot-$sum:/build" -v x96-buildroot-dl:/dl -v "$SRC:/src:ro" \
