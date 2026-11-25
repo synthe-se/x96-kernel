@@ -1,0 +1,34 @@
+From: x96-kernel
+Subject: [PATCH] media: meson: vdec: clear search_done before the parser's fetch starts
+
+esparser_write_data() starts the parser's fetch, then clears search_done and
+waits for the "start code found" interrupt to set it. When the interrupt
+comes between the two, the flag is cleared after it was set: the wait runs
+out its timeout (HZ / 5), the packet is reported as an input parsing error
+and its timestamp is dropped, though the parser did take it in.
+
+Seen on an S905W (GXL), H.264: once in about 54 000 packets, a 200 ms gap,
+"esparser: input parsing error" then "Buffer N done but can't match offset",
+the picture decoded but given back without its timestamp.
+
+--- a/drivers/staging/media/meson/vdec/esparser.c
++++ b/drivers/staging/media/meson/vdec/esparser.c
+@@ -223,12 +223,17 @@
+ 			    ES_SEARCH |
+ 			    (size << ES_PACK_SIZE_BIT));
+ 
++	/*
++	 * Cleared before the fetch starts: the parser may find the start code and
++	 * raise its interrupt before this function goes on, and a flag cleared
++	 * after it would lose that interrupt and wait out the whole timeout.
++	 */
++	search_done = 0;
+ 	amvdec_write_parser(core, PARSER_FETCH_ADDR, addr);
+ 	amvdec_write_parser(core, PARSER_FETCH_CMD,
+ 			    (7 << FETCH_ENDIAN_BIT) |
+ 			    (size + SEARCH_PATTERN_LEN));
+ 
+-	search_done = 0;
+ 	return wait_event_interruptible_timeout(wq, search_done, (HZ / 5));
+ }
+ 
