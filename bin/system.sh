@@ -53,9 +53,27 @@ fi
 
 # one tree per set of packages; the downloads shared
 sum=$(grep -v "^BR2_ROOTFS_USERS_TABLES=" "$OUT/defconfig" | shasum -a 256 | cut -c1-12)
-docker volume create "x96-buildroot-$sum" >/dev/null
+# Docker must have room for a tree (8 to 9 GB) and its copy: checked before, not found out after
+avail=$(df -g "$HOME" | awk 'NR==2{print $4}')
+[ "$avail" -ge 20 ] || { echo "$avail GB free on this Mac: a Buildroot tree needs 20" >&2; exit 1; }
+# a new set that only adds to the last one starts from a copy of its tree: Buildroot builds what is
+# added and nothing else; a set that drops a line starts afresh (Buildroot cannot take a package out)
+tree="x96-buildroot-$sum"
+last="$HOME_DIR/buildroot-last"
+if ! docker volume inspect "$tree" >/dev/null 2>&1; then
+	docker volume create "$tree" >/dev/null
+	if [ -s "$last" ] && [ -s "$last.defconfig" ] && docker volume inspect "$(cat "$last")" >/dev/null 2>&1 &&
+		[ -z "$(grep -vxF -f "$OUT/defconfig" "$last.defconfig" | grep -E '^(BR2_|# BR2_)' || true)" ]; then
+		echo "$tree: from a copy of $(cat "$last") (this set only adds to it)"
+		docker run --rm -v "$(cat "$last"):/from:ro" -v "$tree:/to" alpine:3.24.3 cp -a /from/. /to/
+		# one tree kept, not two: each is several GB of a disk that is the Mac's
+		docker volume rm "$(cat "$last")" >/dev/null
+	fi
+fi
+echo "$tree" >"$last"
+grep -v '^BR2_ROOTFS_USERS_TABLES=' "$OUT/defconfig" >"$last.defconfig"
 docker volume create x96-buildroot-dl >/dev/null
-docker run --rm --platform linux/arm64 -v "x96-buildroot-$sum:/build" -v x96-buildroot-dl:/dl -v "$SRC:/src:ro" \
+docker run --rm --platform linux/arm64 -v "$tree:/build" -v x96-buildroot-dl:/dl -v "$SRC:/src:ro" \
 	-v "$REPO:/x96:ro" -v "$OUT:/out" -v "$OUT/staging:/staging:ro" -v "$KEYS:/authorized_keys:ro" \
 	-e VERSION="$VERSION" debian:trixie bash -euo pipefail -c '
 	export DEBIAN_FRONTEND=noninteractive FORCE_UNSAFE_CONFIGURE=1 BR2_DL_DIR=/dl

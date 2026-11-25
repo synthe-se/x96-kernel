@@ -5,7 +5,10 @@ line), or when the system cannot start: Ethernet at the address given (a direct 
 Mac), a root shell on telnet 2323, and on the TV what the box sees of itself; the rescue writes
 nothing.
 
-usage: initramfs.py <tools dir (busybox)> <address/prefix> <out.cpio.gz>
+The Wi-Fi's law (regulatory.db and its signature, from the firmware dir) rides along: cfg80211 is
+built in and reads it before the system is there.
+
+usage: initramfs.py <tools dir (busybox)> <address/prefix> <out.cpio.gz> [firmware dir]
 """
 import gzip
 import os
@@ -119,6 +122,11 @@ def main():
     c.file("init", INIT.replace("@ADDR@", addr).encode(), 0o755)
     c.file("etc/passwd", b"root:x:0:0:root:/:/bin/sh\n")
     c.file("etc/group", b"root:x:0:\n")
+    if len(sys.argv) > 4:
+        for d in ("lib", "lib/firmware"):
+            c.dir(d)
+        for name in ("regulatory.db", "regulatory.db.p7s"):
+            c.file("lib/firmware/" + name, open(os.path.join(sys.argv[4], name), "rb").read())
     data = c.bytes()
     with open(out, "wb") as f:
         f.write(gzip.compress(data, compresslevel=9, mtime=0))

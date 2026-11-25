@@ -1,0 +1,101 @@
+x96: the SSV6051 on the X96 Mini (on Armbian's driver): CMD53 buffers bounced through kmalloc
+when not DMA-able (its register writes come from the stack, CONFIG_VMAP_STACK), the SDIO bus
+kept at 25 MHz (SDIO_USE_SLOW_CLOCK: the meson-gx-mmc host loses CRCs above), and the host
+command's and event's payloads declared as flexible arrays (FORTIFY_SOURCE took dat32[0] for a
+field of no size and warned at every calibration).
+
+diff --git a/drivers/net/wireless/ssv6051/hwif/sdio/sdio.c b/drivers/net/wireless/ssv6051/hwif/sdio/sdio.c
+index e32c092..a59b59e 100644
+--- a/drivers/net/wireless/ssv6051/hwif/sdio/sdio.c
++++ b/drivers/net/wireless/ssv6051/hwif/sdio/sdio.c
+@@ -30,6 +30,51 @@
+ #include <linux/reboot.h>
+ #include <ssv6200.h>
+ #include <linux/skbuff.h>
++#include <linux/sched/task_stack.h>
++#include <linux/slab.h>
++
++/* x96: a buffer is only usable for CMD53 if it is in the kernel's linear map. Kernel stacks
++ * (CONFIG_VMAP_STACK: this driver's register writes put their 8 bytes there), vmalloc and module
++ * memory are not: the MMC core would give the host's DMA a page that is not the buffer's (seen on
++ * the X96 Mini: silent resets and freezes). Such buffers go through kmalloc. */
++static bool ssv_sdio_dma_ok(const void *buf)
++{
++	return virt_addr_valid(buf) && !is_vmalloc_addr(buf) && !object_is_on_stack(buf);
++}
++
++static int ssv_sdio_toio(struct sdio_func *func, unsigned int addr, void *buf, int len)
++{
++	void *b;
++	int ret;
++
++	if (ssv_sdio_dma_ok(buf))
++		return sdio_memcpy_toio(func, addr, buf, len);
++	b = kmemdup(buf, len, GFP_KERNEL);
++	if (!b)
++		return -ENOMEM;
++	ret = sdio_memcpy_toio(func, addr, b, len);
++	kfree(b);
++	return ret;
++}
++
++static int ssv_sdio_fromio(struct sdio_func *func, void *buf, unsigned int addr, int len)
++{
++	void *b;
++	int ret;
++
++	if (ssv_sdio_dma_ok(buf))
++		return sdio_memcpy_fromio(func, buf, addr, len);
++	b = kmalloc(len, GFP_KERNEL);
++	if (!b)
++		return -ENOMEM;
++	ret = sdio_memcpy_fromio(func, b, addr, len);
++	if (!ret)
++		memcpy(buf, b, len);
++	kfree(b);
++	return ret;
++}
++#define sdio_memcpy_toio ssv_sdio_toio
++#define sdio_memcpy_fromio ssv_sdio_fromio
+ 
+ #define LOW_SPEED_SDIO_CLOCK (25000000)
+ #define HIGH_SPEED_SDIO_CLOCK (37500000)
+diff --git a/drivers/net/wireless/ssv6051/include/ssv6200_common.h b/drivers/net/wireless/ssv6051/include/ssv6200_common.h
+index e6d30f3..56eca18 100644
+--- a/drivers/net/wireless/ssv6051/include/ssv6200_common.h
++++ b/drivers/net/wireless/ssv6051/include/ssv6200_common.h
+@@ -215,9 +215,9 @@ typedef struct cfg_host_cmd {
+ 	u32 cmd_seq_no;
+ 	union {
+ 		u32 dummy;
+-		u8 dat8[0];
+-		u16 dat16[0];
+-		u32 dat32[0];
++		DECLARE_FLEX_ARRAY(u8, dat8);
++		DECLARE_FLEX_ARRAY(u16, dat16);
++		DECLARE_FLEX_ARRAY(u32, dat32);
+ 	};
+ } HDR_HostCmd;
+ #define HOST_CMD_HDR_LEN ((size_t)(((HDR_HostCmd *)100)->dat8)-100U)
+@@ -247,7 +247,7 @@ typedef struct cfg_host_event {
+ 	u32 RSVD0:5;
+ 	u32 h_event:8;
+ 	u32 evt_seq_no;
+-	u8 dat[0];
++	u8 dat[];
+ } HDR_HostEvent;
+ typedef enum {
+ #ifdef USE_CMD_RESP
+diff --git a/drivers/net/wireless/ssv6051/platform-config.mak b/drivers/net/wireless/ssv6051/platform-config.mak
+index 37c569b..ca738f1 100644
+--- a/drivers/net/wireless/ssv6051/platform-config.mak
++++ b/drivers/net/wireless/ssv6051/platform-config.mak
+@@ -34,6 +34,8 @@ ccflags-y += -DCONFIG_SSV_TX_LOWTHRESHOLD
+ ccflags-y += -DCONFIG_FW_ALIGNMENT_CHECK
+ ccflags-y += -DCONFIG_PLATFORM_SDIO_OUTPUT_TIMING=3
+ ccflags-y += -DCONFIG_PLATFORM_SDIO_BLOCK_SIZE=128
++# x96: the SDIO bus stays at 25 MHz, the meson-gx-mmc host and the chip lose CRCs above
++ccflags-y += -DSDIO_USE_SLOW_CLOCK
+ #ccflags-y += -DMULTI_THREAD_ENCRYPT
+ #ccflags-y += -DKTHREAD_BIND
+ #ccflags-y += -DROCKCHIP_WIFI_AUTO_SUPPORT

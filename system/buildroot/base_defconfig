@@ -39,6 +39,10 @@ BR2_PACKAGE_SYSTEMD_ANALYZE=y
 # what SystemCallFilter= in the units is applied with
 BR2_PACKAGE_LIBSECCOMP=y
 
+# The Wi-Fi: its module loaded by udev, iw to look at it
+BR2_PACKAGE_KMOD_TOOLS=y
+BR2_PACKAGE_IW=y
+
 # SSH by key only
 BR2_PACKAGE_OPENSSH=y
 # BR2_PACKAGE_OPENSSH_CLIENT is not set

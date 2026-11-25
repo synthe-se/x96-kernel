@@ -1,1 +1,1 @@
-console=ttyAML0,115200 console=tty0 loglevel=4
+console=ttyAML0,115200 console=tty0 loglevel=4 cfg80211.ieee80211_regdom=FR

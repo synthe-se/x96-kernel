@@ -17,7 +17,7 @@ boot:
     #!/usr/bin/env bash
     set -euo pipefail
     [ -x build/tools/busybox ] || just tools
-    python3 -I boot/initramfs.py build/tools "${X96_IP:-192.168.2.77}/24" build/initramfs.cpio.gz
+    python3 -I boot/initramfs.py build/tools "${X96_IP:-192.168.2.77}/24" build/initramfs.cpio.gz build/linux/firmware
 
 # The kernel and the initramfs tried from RAM (SD card out, USB cable in): the box untouched.
 try:
