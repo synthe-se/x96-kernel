@@ -10,7 +10,7 @@ OUT="$(mkdir -p "$1" && cd "$1" && pwd)"
 SRC="${X96_HOME:-$HOME/x96-box}/src"
 BUSYBOX=1.38.0
 BUSYBOX_SHA256=34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2
-ALPINE=alpine:3.24.3
+ALPINE=alpine:3.24.4
 . "$(dirname "$0")/../bin/docker.sh"
 
 mkdir -p "$SRC"

@@ -22,8 +22,9 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 HOME_DIR="${X96_HOME:-$HOME/x96-box}"
 SRC="$HOME_DIR/src"
-VERSION=2026.11-rc1
-SHA256=db0b851ad3e59e05e9bf09497211fa8510fa77c6b8774948a011838c8c584942
+VERSION=2026.11-rc2
+# the sum published beside it, in buildroot-$VERSION.tar.xz.sign (signed by Peter Korsgaard)
+SHA256=bd0db098e09c476a6d11007f5d8485afbade40ce6d290ceb13c3c4874b577cb6
 PRODUCT=""
 NAME=base
 if [ -n "${1:-}" ]; then
@@ -57,26 +58,30 @@ if [ -n "$PRODUCT" ] && [ -s "$PRODUCT/users.table" ]; then
 	echo 'BR2_ROOTFS_USERS_TABLES="/out/users.table"' >>"$OUT/defconfig"
 fi
 
-# one tree per set of packages; the downloads shared
-sum=$(grep -v "^BR2_ROOTFS_USERS_TABLES=" "$OUT/defconfig" | shasum -a 256 | cut -c1-12)
+# one tree per Buildroot and set of packages (a tree built by another Buildroot is not taken
+# up: its objects are that version's); the downloads shared
+sum=$({ echo "buildroot $VERSION"; grep -v "^BR2_ROOTFS_USERS_TABLES=" "$OUT/defconfig"; } | shasum -a 256 | cut -c1-12)
 # Docker must have room for a tree (8 to 9 GB) and its copy: checked before, not found out after
 avail=$(df -g "$HOME" | awk 'NR==2{print $4}')
 [ "$avail" -ge 20 ] || { echo "$avail GB free on this Mac: a Buildroot tree needs 20" >&2; exit 1; }
 # a new set that only adds to the last one starts from a copy of its tree: Buildroot builds what is
-# added and nothing else; a set that drops a line starts afresh (Buildroot cannot take a package out)
+# added and nothing else; a set that drops a line, or another Buildroot, starts afresh (Buildroot
+# cannot take a package out)
 tree="x96-buildroot-$sum"
 last="$HOME_DIR/buildroot-last"
 if ! docker volume inspect "$tree" >/dev/null 2>&1; then
 	docker volume create "$tree" >/dev/null
-	if [ -s "$last" ] && [ -s "$last.defconfig" ] && docker volume inspect "$(cat "$last")" >/dev/null 2>&1 &&
+	if [ -s "$last" ] && [ -s "$last.defconfig" ] && [ "$(cat "$last.version" 2>/dev/null)" = "$VERSION" ] &&
+		docker volume inspect "$(cat "$last")" >/dev/null 2>&1 &&
 		[ -z "$(grep -vxF -f "$OUT/defconfig" "$last.defconfig" | grep -E '^(BR2_|# BR2_)' || true)" ]; then
 		echo "$tree: from a copy of $(cat "$last") (this set only adds to it)"
-		docker run --rm -v "$(cat "$last"):/from:ro" -v "$tree:/to" alpine:3.24.3 cp -a /from/. /to/
+		docker run --rm -v "$(cat "$last"):/from:ro" -v "$tree:/to" alpine:3.24.4 cp -a /from/. /to/
 		# one tree kept, not two: each is several GB of a disk that is the Mac's
 		docker volume rm "$(cat "$last")" >/dev/null
 	fi
 fi
 echo "$tree" >"$last"
+echo "$VERSION" >"$last.version"
 grep -v '^BR2_ROOTFS_USERS_TABLES=' "$OUT/defconfig" >"$last.defconfig"
 docker volume create x96-buildroot-dl >/dev/null
 # what is built against the box's libraries: the product's repository, read-only

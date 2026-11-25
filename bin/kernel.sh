@@ -14,12 +14,12 @@ set -euo pipefail
 . "$(dirname "$0")/docker.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION=7.3.5
+VERSION=7.3.6
 SRC="${X96_HOME:-$HOME/x96-box}/src"
 OUT="$REPO/build/linux"
 VOLUME=x96-linux-$VERSION
 DTB=meson-gxl-s905w-x96-mini
-ALPINE=alpine:3.24.3
+ALPINE=alpine:3.24.4
 ARMBIAN_BUILD=c543f59241982f828139b7f6a6c9b8954528ab6b
 SSV_PATCH=patch/kernel/archive/rockchip-7.3/patches.armbian/wifi-driver-ssv6051.patch
 SSV_PATCH_SHA256=24289b83a88dff961fbaeeb563b90204789d0dcea292f4c151cc4cfb1ec49d76
