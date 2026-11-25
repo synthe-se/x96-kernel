@@ -19,6 +19,8 @@ mkdir -p "$OUT/target-staging"
 docker run --rm --platform linux/arm64 -v "$tree:/build:ro" -v "$top:/repo:ro" \
 	-v x96-rust:/rust -v x96-cargo-target:/cargo-target -v "$OUT/target-staging:/target-staging" \
 	-e PRODUCT_DIR="/repo/${PRODUCT#"$top"/}" -e VERSION="$VERSION" debian:trixie bash -euo pipefail -c '
+	# a crate not fetched yet comes over HTTPS
+	apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends ca-certificates >/dev/null
 	export RUSTUP_HOME=/rust/rustup CARGO_HOME=/rust/cargo PATH=/rust/cargo/bin:$PATH
 	h=/build/out/host/bin/aarch64-buildroot-linux-gnu
 	export CARGO_TARGET_DIR=/cargo-target \
