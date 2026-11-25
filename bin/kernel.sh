@@ -63,18 +63,28 @@ docker run --rm --platform linux/arm64 -v "$VOLUME:/build" -v "$SRC:/src:ro" -v 
 		echo "dtb-\$(CONFIG_ARCH_MESON) += '"$DTB"'.dtb" >>arch/arm64/boot/dts/amlogic/Makefile
 		touch .x96-tree
 	fi
-	# the patches as they are now: when one changed, the files they touch come back from the
-	# tarball (the ones they make are removed), then all apply again
+	# the patches as they are now: when one changed, the files they touch and the files the last
+	# set touched (a patch taken out leaves its files behind otherwise) come back from the tarball
+	# (the ones they made are removed), then all apply again
 	sum=$(cat "$SSV" /board/patches/*.patch | sha256sum | cut -c1-64)
 	if [ "$(cat .x96-patches 2>/dev/null)" != "$sum" ]; then
+		cat "$SSV" /board/patches/*.patch | sed -n "s|^+++ b/\([^[:space:]]*\).*|\1|p" | sort -u >/tmp/now
+		touched=$(if [ -f .x96-patched-files ]; then sort -u /tmp/now .x96-patched-files; else cat /tmp/now; fi)
+		echo "$touched" | xargs rm -f
 		rm -rf drivers/net/wireless/ssv6051
-		tar xJf /src/linux-'"$VERSION"'.tar.xz --strip-components=1 linux-'"$VERSION"'/drivers/net/wireless/Kconfig linux-'"$VERSION"'/drivers/net/wireless/Makefile
+		tar tJf /src/linux-'"$VERSION"'.tar.xz | sed "s|^linux-'"$VERSION"'/||" | sort >/tmp/tarball.list
+		echo "$touched" | comm -12 - /tmp/tarball.list | sed "s|^|linux-'"$VERSION"'/|" |
+			xargs tar xJf /src/linux-'"$VERSION"'.tar.xz --strip-components=1
+		# dated now, not as in the tarball: older than their objects, make would not rebuild them
+		echo "$touched" | comm -12 - /tmp/tarball.list | xargs touch
 		patch -p1 -s -F0 <"$SSV"
 		for p in /board/patches/*.patch; do patch -p1 -s -F0 <"$p"; done
+		cp /tmp/now .x96-patched-files
 		echo "$sum" >.x96-patches
 	fi
 	cp /board/'"$DTB"'.dts arch/arm64/boot/dts/amlogic/
-	m="make ARCH=arm64 LLVM=1 -j$(nproc)"
+	# -Otarget: each file'"'"'s messages together, so a warning'"'"'s line starts with its file
+	m="make ARCH=arm64 LLVM=1 -j$(nproc) -Otarget"
 	$m KCONFIG_ALLCONFIG=/board/linux.config allnoconfig 2>&1 | tee config.log
 	# the file must have been taken whole: a symbol kconfig dropped is a silent difference
 	missing=$(grep -E "^CONFIG_[A-Za-z0-9_]+=" /board/linux.config | while read -r l; do

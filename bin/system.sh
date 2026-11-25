@@ -7,6 +7,12 @@
 # (builds its programs on this machine and lays them under <root>), `defconfig` (packages beyond
 # the board's), `users.table` (its users, Buildroot's makeusers format). None given: the board's
 # system alone.
+# A product may also have `build-target.sh <root>`: what must be built against the box's own
+# libraries (Mesa, GStreamer, ALSA). It runs here, in the build's container, once the packages are
+# built: Buildroot's cross gcc as linker, its pkg-config (the staging's .pc), Rust's latest stable
+# (rustup, kept in a volume), cargo's target directory in another; the product's repository is
+# mounted read-only at /repo, the product at /repo/<its path>. What it lays under <root> goes into
+# the image, from a second pass of make (the target's files and the squashfs, nothing rebuilt).
 # Who may come in by SSH: $X96_HOME/keys/authorized_keys (made from ~/.ssh/id_ed25519.pub at first).
 # Out: build/<name>/rootfs.squashfs (name: the product directory's, or `base`).
 # Usage: bin/system.sh [product directory]
@@ -73,8 +79,20 @@ fi
 echo "$tree" >"$last"
 grep -v '^BR2_ROOTFS_USERS_TABLES=' "$OUT/defconfig" >"$last.defconfig"
 docker volume create x96-buildroot-dl >/dev/null
+# what is built against the box's libraries: the product's repository, read-only
+rm -rf "$OUT/target-staging"
+mkdir -p "$OUT/target-staging"
+TARGET_BUILD=()
+if [ -n "$PRODUCT" ] && [ -x "$PRODUCT/build-target.sh" ]; then
+	top=$(git -C "$PRODUCT" rev-parse --show-toplevel)
+	docker volume create x96-rust >/dev/null
+	docker volume create x96-cargo-target >/dev/null
+	TARGET_BUILD=(-v "$top:/repo:ro" -v x96-rust:/rust -v x96-cargo-target:/cargo-target
+		-e PRODUCT_DIR="/repo/${PRODUCT#"$top"/}")
+fi
 docker run --rm --platform linux/arm64 -v "$tree:/build" -v x96-buildroot-dl:/dl -v "$SRC:/src:ro" \
 	-v "$REPO:/x96:ro" -v "$OUT:/out" -v "$OUT/staging:/staging:ro" -v "$KEYS:/authorized_keys:ro" \
+	-v "$OUT/target-staging:/target-staging" ${TARGET_BUILD[@]+"${TARGET_BUILD[@]}"} \
 	-e VERSION="$VERSION" debian:trixie bash -euo pipefail -c '
 	export DEBIAN_FRONTEND=noninteractive FORCE_UNSAFE_CONFIGURE=1 BR2_DL_DIR=/dl
 	apt-get -qq update
@@ -90,6 +108,31 @@ docker run --rm --platform linux/arm64 -v "$tree:/build" -v x96-buildroot-dl:/dl
 	[ -z "$missing" ] || { echo "not taken by kconfig:"; echo "$missing"; exit 1; } >&2
 	date
 	$m 2>&1 | tee /build/make.log
+	if [ -n "${PRODUCT_DIR:-}" ]; then
+		# Rust: rustup-init checked against the sum published beside it, the toolchain the
+		# product names (rust-toolchain.toml), all of it kept in /rust
+		export RUSTUP_HOME=/rust/rustup CARGO_HOME=/rust/cargo PATH=/rust/cargo/bin:$PATH
+		if [ ! -x /rust/cargo/bin/rustup ]; then
+			u=https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-gnu/rustup-init
+			curl -sSfL "$u" -o /tmp/rustup-init
+			echo "$(curl -sSfL "$u.sha256" | cut -d" " -f1)  /tmp/rustup-init" | sha256sum -c -
+			chmod +x /tmp/rustup-init
+			/tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain none
+		fi
+		rustup self update
+		h=/build/out/host/bin/aarch64-buildroot-linux-gnu
+		export CARGO_TARGET_DIR=/cargo-target \
+			CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=$h-gcc \
+			CC_aarch64_unknown_linux_gnu=$h-gcc CXX_aarch64_unknown_linux_gnu=$h-g++ \
+			AR_aarch64_unknown_linux_gnu=$h-ar \
+			PKG_CONFIG_aarch64_unknown_linux_gnu=/build/out/host/bin/pkg-config
+		cd "$PRODUCT_DIR"
+		rustup toolchain install
+		"$PRODUCT_DIR/build-target.sh" /target-staging
+		cd /build/buildroot-$VERSION
+		# its files into the target, the squashfs made again
+		$m 2>&1 | tee -a /build/make.log
+	fi
 	cp /build/out/images/rootfs.squashfs /out/
 	cp /build/out/.config /out/buildroot.config
 	date; du -sh /build/out/target; ls -la /out/rootfs.squashfs

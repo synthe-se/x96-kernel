@@ -1,19 +1,25 @@
 #!/bin/sh
 # What the overlay cannot say: who may come in, the journal kept on the data partition, the names
 # OpenSSH uses, the units enabled. $1 is the target's root; bin/system.sh mounts the SSH keys
-# allowed in at /authorized_keys and the product's files (if any) at /staging.
+# allowed in at /authorized_keys, the product's files (if any) at /staging, and what its
+# build-target.sh built against the box's libraries at /target-staging (empty on the first pass).
 set -eu
 root=$1
 # Buildroot keeps its target from one build to the next, and copies the overlay over it: a file
 # this repository or the product no longer has would stay in every image. What the last build laid
 # there and this one does not is removed first
 laid=$BASE_DIR/x96-files
-{ cd /x96/system/rootfs && find . -type f -o -type l; cd /staging && find . -type f -o -type l; } | sort -u >"$laid.new"
+{
+	cd /x96/system/rootfs && find . -type f -o -type l
+	cd /staging && find . -type f -o -type l
+	cd /target-staging && find . -type f -o -type l
+} | sort -u >"$laid.new"
 [ ! -s "$laid" ] || comm -23 "$laid" "$laid.new" | while read -r gone; do rm -f "$root/$gone"; done
 mv "$laid.new" "$laid"
 find "$root/etc/systemd/system" -depth -type d -empty -delete
 # the product's own files over the board's
 cp -a /staging/. "$root/"
+cp -a /target-staging/. "$root/"
 # the kernel's modules and the firmware they load (bin/kernel.sh's build/linux), as built last
 rm -rf "$root/lib/modules"
 mkdir -p "$root/lib/modules" "$root/lib/firmware"
