@@ -1,0 +1,43 @@
+From: x96-kernel
+Subject: [PATCH] drm/meson, drm/bridge: dw-hdmi: the HDMI connector's content type
+
+The AVI InfoFrame dw-hdmi sends never carries a content type: the IT content
+bit is always clear, and a television takes the picture as broadcast video
+and overscans it (crops its edges, scales it up), as it does a film. i915
+and amdgpu let userspace say what the content is through the connector's
+"content type" property; meson's HDMI connector has none, and dw-hdmi does
+not read it.
+
+meson attaches the property to its HDMI connector, and dw-hdmi fills the
+InfoFrame's content type and IT content bit from the connector's state, as
+drm_hdmi_avi_infoframe_content_type() does for the drivers that have it. It
+takes effect with the next mode set, when the InfoFrame is written.
+
+--- a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
++++ b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
+@@ -1784,6 +1784,10 @@
+ 	/* Initialise info frame from DRM mode */
+ 	drm_hdmi_avi_infoframe_from_display_mode(&frame, connector, mode);
+ 
++	/* The content type, and whether it is IT content, as the connector's state says */
++	if (connector->state)
++		drm_hdmi_avi_infoframe_content_type(&frame, connector->state);
++
+ 	if (hdmi_bus_fmt_is_rgb(hdmi->hdmi_data.enc_out_bus_format)) {
+ 		drm_hdmi_avi_infoframe_quant_range(&frame, connector, mode,
+ 						   hdmi->hdmi_data.rgb_limited_range ?
+--- a/drivers/gpu/drm/meson/meson_encoder_hdmi.c
++++ b/drivers/gpu/drm/meson/meson_encoder_hdmi.c
+@@ -452,6 +452,12 @@
+ 
+ 	drm_connector_attach_max_bpc_property(meson_encoder_hdmi->connector, 8, 8);
+ 
++	/*
++	 * The AVI InfoFrame's content type and IT content bit, set by userspace: a
++	 * television told the picture is a computer's ("Graphics") does not overscan it.
++	 */
++	drm_connector_attach_content_type_property(meson_encoder_hdmi->connector);
++
+ 	/* Handle this here until handled by drm_bridge_connector_init() */
+ 	meson_encoder_hdmi->connector->ycbcr_420_allowed = true;
+ 
