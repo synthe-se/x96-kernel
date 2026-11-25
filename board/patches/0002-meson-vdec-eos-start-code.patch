@@ -1,0 +1,39 @@
+From: x96-kernel
+Subject: [PATCH] media: meson: vdec: end the EOS packet with the parser's start code
+
+esparser_queue_eos() writes the codec's end-of-stream sequence to the parser
+without the 00 00 01 ff start code that esparser_pad_start_code() appends to
+every other packet. The parser's search never finds it, so the "start code
+found" interrupt never comes and esparser_write_data() waits out its whole
+timeout (HZ / 5, 200 ms) on every V4L2_DEC_CMD_STOP, holding the device's
+lock: no buffer can be queued or dequeued meanwhile.
+
+Seen on an S905W (GXL), H.264: the stop's ioctl took 201-207 ms on every
+clip, the decoder idle before it.
+
+--- a/drivers/staging/media/meson/vdec/esparser.c
++++ b/drivers/staging/media/meson/vdec/esparser.c
+@@ -255,7 +255,7 @@
+ int esparser_queue_eos(struct amvdec_core *core, const u8 *data, u32 len)
+ {
+ 	struct device *dev = core->dev;
+-	void *eos_vaddr;
++	u8 *eos_vaddr;
+ 	dma_addr_t eos_paddr;
+ 	int ret;
+ 
+@@ -265,6 +265,14 @@
+ 		return -ENOMEM;
+ 
+ 	memcpy(eos_vaddr, data, len);
++	/*
++	 * The start code the parser's search stops on, as esparser_pad_start_code()
++	 * puts behind every packet: without it no interrupt comes, and each stop
++	 * waits out the write's whole timeout (HZ / 5) with the device locked.
++	 */
++	memset(eos_vaddr + len, 0, SEARCH_PATTERN_LEN);
++	eos_vaddr[len + 2] = 0x01;
++	eos_vaddr[len + 3] = 0xff;
+ 	ret = esparser_write_data(core, eos_paddr, len);
+ 	dma_free_coherent(dev, len + SEARCH_PATTERN_LEN,
+ 			  eos_vaddr, eos_paddr);
