@@ -5,7 +5,8 @@
 # The SSV6051's Wi-Fi has no driver in mainline: Armbian's (Paolo Sabatino's, kept for their
 # Rockchip TV boxes; the patch pinned by its commit and SHA-256) goes into the tree, then
 # board/patches/*.patch (ours, on top of it). The driver is a module: its firmware is the system's
-# (Armbian's firmware repository, pinned), loaded once the system is up. wireless-regdb for cfg80211.
+# (Armbian's firmware repository, pinned), loaded once the system is up. wireless-regdb for cfg80211,
+# and the video decoder's firmware (linux-firmware, pinned by tag).
 # Sources and build stay off the repo, in $X96_HOME/src and a Docker volume; the outputs land in
 # build/linux: Image, the device tree, .config, modules/ (lib/modules/<release>), firmware/.
 # Usage: bin/kernel.sh
@@ -26,6 +27,9 @@ ARMBIAN_FIRMWARE=db8cc456dad5ad511b04f8a5130acda392cad20b
 SSV_FW_SHA256=1885f3ea51a62b0773893f0eb86cab406bfec112976e230b9052449f457cb982
 SSV_CFG_SHA256=577deee45b88f49d447996053628d2033d02100bacf41654c62e83cca98777ec
 REGDB=2026.09.03
+# the video decoder's firmware (meson-vdec, H.264 on GXL): linux-firmware's, pinned by its tag
+LINUX_FIRMWARE=20261124
+VDEC_H264_SHA256=fbefe7ec333a05c6dad03b21145b0b2766bbc033c8d1855f91aeea123f485bec
 
 fetch() { # fetch <url> <file> <sha256>
 	[ -f "$2" ] || curl -sfL "$1" -o "$2"
@@ -39,6 +43,9 @@ curl -sfL "https://cdn.kernel.org/pub/linux/kernel/v${VERSION%%.*}.x/sha256sums.
 fetch "https://raw.githubusercontent.com/armbian/build/$ARMBIAN_BUILD/$SSV_PATCH" "$SRC/armbian/wifi-driver-ssv6051-$ARMBIAN_BUILD.patch" "$SSV_PATCH_SHA256"
 fetch "https://raw.githubusercontent.com/armbian/firmware/$ARMBIAN_FIRMWARE/ssv6051-sw.bin" "$SRC/armbian/ssv6051-sw.bin" "$SSV_FW_SHA256"
 fetch "https://raw.githubusercontent.com/armbian/firmware/$ARMBIAN_FIRMWARE/ssv6051-wifi.cfg" "$SRC/armbian/ssv6051-wifi.cfg" "$SSV_CFG_SHA256"
+mkdir -p "$SRC/linux-firmware"
+fetch "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/meson/vdec/gxl_h264.bin?h=$LINUX_FIRMWARE" \
+	"$SRC/linux-firmware/gxl_h264-$LINUX_FIRMWARE.bin" "$VDEC_H264_SHA256"
 # the Wi-Fi's law (FR), signed: cfg80211 checks it
 regdb="$SRC/wireless-regdb-$REGDB.tar.xz"
 [ -f "$regdb" ] || curl -sfL "https://mirrors.edge.kernel.org/pub/software/network/wireless-regdb/wireless-regdb-$REGDB.tar.xz" -o "$regdb"
@@ -47,7 +54,7 @@ curl -sfL https://mirrors.edge.kernel.org/pub/software/network/wireless-regdb/sh
 
 docker volume create "$VOLUME" >/dev/null
 docker run --rm --platform linux/arm64 -v "$VOLUME:/build" -v "$SRC:/src:ro" -v "$REPO/board:/board:ro" -v "$OUT:/out" \
-	-e SSV="/src/armbian/wifi-driver-ssv6051-$ARMBIAN_BUILD.patch" "$ALPINE" sh -euc '
+	-e SSV="/src/armbian/wifi-driver-ssv6051-$ARMBIAN_BUILD.patch" -e LINUX_FIRMWARE="$LINUX_FIRMWARE" "$ALPINE" sh -euc '
 	set -o pipefail
 	apk add -q build-base clang lld llvm bison flex bc perl findutils linux-headers openssl-dev elfutils-dev python3 xz patch kmod
 	cd /build
@@ -74,19 +81,21 @@ docker run --rm --platform linux/arm64 -v "$VOLUME:/build" -v "$SRC:/src:ro" -v 
 		case "$l" in *=n) grep -qx "# ${l%=n} is not set" .config || ! grep -q "^${l%=n}=" .config || echo "$l" ;; *) grep -qx "$l" .config || echo "$l" ;; esac
 	done)
 	[ -z "$missing" ] || { echo "not taken by kconfig:"; echo "$missing"; exit 1; } >&2
-	# the whole build is shown (run.log keeps it); a warning in the kernel stops it, ours or the
-	# kernel'"'"'s. The modules are the vendor driver alone (everything else is built in): its own
-	# warnings are shown and let through (its code is Armbian'"'"'s, kept as they keep it)
+	# the whole build is shown (run.log keeps it); a warning stops it, ours or the kernel'"'"'s, but
+	# the Wi-Fi'"'"'s vendor driver'"'"'s own, shown and let through (its code is Armbian'"'"'s, kept as they
+	# keep it)
 	$m Image amlogic/'"$DTB"'.dtb 2>&1 | tee build.log
 	if grep -E "warning:|Warning" build.log; then echo "warnings in the build (above)" >&2; exit 1; fi
 	$m modules 2>&1 | tee modules.log
-	echo "the SSV6051 driver'"'"'s own warnings: $(grep -c "warning:" modules.log || true)"
+	if grep -E "warning:|Warning" modules.log | grep -v "^drivers/net/wireless/ssv6051/"; then echo "warnings in the modules (above)" >&2; exit 1; fi
+	echo "the SSV6051 driver'"'"'s own warnings: $(grep -c "^drivers/net/wireless/ssv6051/.*warning:" modules.log || true)"
 	rm -rf /out/modules && $m INSTALL_MOD_PATH=/out/modules INSTALL_MOD_STRIP=1 modules_install 2>&1 | tail -3
 	rm -f /out/modules/lib/modules/*/build
 	cp arch/arm64/boot/Image arch/arm64/boot/dts/amlogic/'"$DTB"'.dtb .config System.map /out/
-	# the firmware the system carries: the SSV6051'"'"'s and the Wi-Fi'"'"'s law
-	rm -rf /out/firmware && mkdir -p /out/firmware /tmp/regdb
+	# the firmware the system carries: the SSV6051'"'"'s, the video decoder'"'"'s, the Wi-Fi'"'"'s law
+	rm -rf /out/firmware && mkdir -p /out/firmware/meson/vdec /tmp/regdb
 	cp /src/armbian/ssv6051-sw.bin /src/armbian/ssv6051-wifi.cfg /out/firmware/
+	cp /src/linux-firmware/gxl_h264-$LINUX_FIRMWARE.bin /out/firmware/meson/vdec/gxl_h264.bin
 	tar xJf /src/wireless-regdb-'"$REGDB"'.tar.xz -C /tmp/regdb --strip-components=1
 	cp /tmp/regdb/regulatory.db /tmp/regdb/regulatory.db.p7s /out/firmware/
 	# what booti needs: the Image header'"'"'s effective size (bss included), at offset 16

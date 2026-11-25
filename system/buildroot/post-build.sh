@@ -18,7 +18,7 @@ cp -a /staging/. "$root/"
 rm -rf "$root/lib/modules"
 mkdir -p "$root/lib/modules" "$root/lib/firmware"
 cp -a /x96/build/linux/modules/lib/modules/. "$root/lib/modules/"
-cp /x96/build/linux/firmware/* "$root/lib/firmware/"
+cp -R /x96/build/linux/firmware/. "$root/lib/firmware/"
 # who may come in
 install -m 0644 /authorized_keys "$root/etc/ssh/authorized_keys"
 # one known board: no table of the world's hardware
