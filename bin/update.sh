@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # A running box brought up to what this machine built, over SSH: the system (build/<name>/
 # rootfs.squashfs to the data partition) and, when they changed, what its bootloader loads (the
-# kernel, the device tree, the initramfs, the command line, to the boot partition's sbx/). Each
-# file goes beside the one it replaces, is read back against its SHA-256, and only then takes its
-# name; then the box restarts and is waited for.
+# kernel, the device tree, the initramfs, the command line, the boot splash if made, to the boot
+# partition's sbx/). Each file goes beside the one it replaces, is read back against its SHA-256,
+# and only then takes its name; then the box restarts and is waited for.
 # Usage: bin/update.sh [product name, base]
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,6 +17,7 @@ sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 squash="$B/$NAME/rootfs.squashfs"
 [ -s "$squash" ] || { echo "no $squash: just image" >&2; exit 1; }
 printf 'bootargs=%s\n' "$(cat "$REPO/board/cmdline.txt")" >"$B/env.txt"
+[ ! -d "$B/splash" ] || cat "$REPO/board/splash.env" >>"$B/env.txt"
 
 # send <local file> <remote path>: beside it as .new, checked, then renamed; nothing sent when equal
 send() {
@@ -38,6 +39,10 @@ box 'mkdir -p /run/x96-boot && { mountpoint -q /run/x96-boot || mount -t vfat /d
 send "$B/linux/Image" /run/x96-boot/sbx/Image
 send "$B/linux/meson-gxl-s905w-x96-mini.dtb" /run/x96-boot/sbx/dtb
 send "$B/initramfs.cpio.gz" /run/x96-boot/sbx/ramdisk
+if [ -d "$B/splash" ]; then
+	box 'mkdir -p /run/x96-boot/sbx/splash'
+	for f in "$B"/splash/*.gz; do send "$f" "/run/x96-boot/sbx/splash/${f##*/}"; done
+fi
 send "$B/env.txt" /run/x96-boot/sbx/env.txt
 box 'sync && umount /run/x96-boot'
 

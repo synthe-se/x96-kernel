@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The SD card's image: what the box's own bootloader loads (ours, on its eMMC: `load mmc 0:1`
 # sbx/env.txt, sbx/dtb, sbx/Image, sbx/ramdisk, then booti) and the system it starts.
-#   p1  64 MiB  FAT32  X96-BOOT   sbx/: the command line, the device tree, the kernel, the initramfs
+#   p1  64 MiB  FAT32  X96-BOOT   sbx/: the command line, the device tree, the kernel, the initramfs,
+#                                 and the boot splash when made (just splash: sbx/splash/, board/splash.env)
 #   p2   1 GiB  ext4   x96-data   system/rootfs.squashfs; the box keeps its own files beside (x96/)
 # U-Boot puts the device tree at 0x1000000, the kernel at 0x1080000 (booti moves it to 0x1200000)
 # and the initramfs at 0x3000000, below BL31 at 0x05000000: both sizes are checked against that.
@@ -23,6 +24,10 @@ image_mem=$(od -An -t u8 -j 16 -N 8 "$B/linux/Image" | tr -d ' ')
 
 rm -rf "$B/sd" && mkdir -p "$B/sd/boot/sbx" "$B/sd/data/system"
 printf 'bootargs=%s\n' "$CMDLINE" >"$B/sd/boot/sbx/env.txt"
+if [ -d "$B/splash" ]; then
+	cat "$REPO/board/splash.env" >>"$B/sd/boot/sbx/env.txt"
+	mkdir "$B/sd/boot/sbx/splash" && cp "$B"/splash/*.gz "$B/sd/boot/sbx/splash/"
+fi
 cp "$B/linux/meson-gxl-s905w-x96-mini.dtb" "$B/sd/boot/sbx/dtb"
 cp "$B/linux/Image" "$B/sd/boot/sbx/Image"
 cp "$B/initramfs.cpio.gz" "$B/sd/boot/sbx/ramdisk"
