@@ -1,0 +1,28 @@
+x96: the SSV6051 on one data line runs its bus at 50 MHz. On four lines the meson-gx-mmc host loses
+CRCs above 25 MHz (SDIO_USE_SLOW_CLOCK, 0001); on one (a board the SDIO core put there, its four
+failing: 0005) it loses none at the 50 MHz of a high-speed card, and one line needs them: 17 Mbit/s
+to a phone against 13 at 25 MHz, 591 MiB sent in five minutes without an error.
+
+--- a/drivers/net/wireless/ssv6051/hwif/sdio/sdio.c
++++ b/drivers/net/wireless/ssv6051/hwif/sdio/sdio.c
+@@ -78,6 +78,7 @@
+ 
+ #define LOW_SPEED_SDIO_CLOCK (25000000)
+ #define HIGH_SPEED_SDIO_CLOCK (37500000)
++#define ONE_LINE_SDIO_CLOCK (50000000)
+ #define MAX_RX_FRAME_SIZE 0x900
+ #define SSV_VENDOR_ID 0x3030
+ #define SSV_CABRIO_DEVID 0x3030
+@@ -942,6 +943,12 @@
+ 
+ static void ssv6xxx_high_sdio_clk(struct sdio_func *func)
+ {
++	/* x96: one data line carries what four cannot, and is not the four's trouble */
++	if (func->card->host->ios.bus_width == MMC_BUS_WIDTH_1) {
++		ssv6xxx_set_sdio_clk(func, ONE_LINE_SDIO_CLOCK);
++		return;
++	}
++
+ #ifndef SDIO_USE_SLOW_CLOCK
+ 	ssv6xxx_set_sdio_clk(func, HIGH_SPEED_SDIO_CLOCK);
+ #endif
