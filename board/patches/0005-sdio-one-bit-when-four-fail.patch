@@ -1,0 +1,112 @@
+An SDIO card whose first write on four data lines is refused on its CRC is spoken to on one: a board
+with a DAT1..DAT3 that does not carry what the host sends (an X96 Mini, Q6X V2.3) keeps its Wi-Fi,
+slower, where every write failed and the driver fell over; a card whose first write passes is left
+on four, whatever comes later.
+
+diff --color -u -r a/drivers/mmc/core/card.h b/drivers/mmc/core/card.h
+--- a/drivers/mmc/core/card.h
++++ b/drivers/mmc/core/card.h
+@@ -23,6 +23,7 @@
+ #define MMC_CARD_SDXC		(1<<3)		/* card is SDXC */
+ #define MMC_CARD_REMOVED	(1<<4)		/* card has been removed */
+ #define MMC_STATE_SUSPENDED	(1<<5)		/* card is suspended */
++#define MMC_STATE_SDIO_WIDE_WHOLE (1<<8)	/* a write passed on four data lines */
+ #define MMC_CARD_SDUC		(1<<6)		/* card is SDUC */
+ 
+ #define mmc_card_present(c)	((c)->state & MMC_STATE_PRESENT)
+@@ -31,6 +32,7 @@
+ #define mmc_card_ext_capacity(c) ((c)->state & MMC_CARD_SDXC)
+ #define mmc_card_removed(c)	((c) && ((c)->state & MMC_CARD_REMOVED))
+ #define mmc_card_suspended(c)	((c)->state & MMC_STATE_SUSPENDED)
++#define mmc_card_sdio_wide_whole(c) ((c)->state & MMC_STATE_SDIO_WIDE_WHOLE)
+ #define mmc_card_ult_capacity(c) ((c)->state & MMC_CARD_SDUC)
+ 
+ #define mmc_card_set_present(c)	((c)->state |= MMC_STATE_PRESENT)
+@@ -40,6 +42,7 @@
+ #define mmc_card_set_ult_capacity(c) ((c)->state |= MMC_CARD_SDUC)
+ #define mmc_card_set_removed(c) ((c)->state |= MMC_CARD_REMOVED)
+ #define mmc_card_set_suspended(c) ((c)->state |= MMC_STATE_SUSPENDED)
++#define mmc_card_set_sdio_wide_whole(c) ((c)->state |= MMC_STATE_SDIO_WIDE_WHOLE)
+ #define mmc_card_clr_suspended(c) ((c)->state &= ~MMC_STATE_SUSPENDED)
+ 
+ /*
+diff --color -u -r a/drivers/mmc/core/sdio.c b/drivers/mmc/core/sdio.c
+--- a/drivers/mmc/core/sdio.c
++++ b/drivers/mmc/core/sdio.c
+@@ -315,7 +315,7 @@
+  * Devices that remain active during a system suspend are
+  * put back into 1-bit mode.
+  */
+-static int sdio_disable_wide(struct mmc_card *card)
++int sdio_disable_wide(struct mmc_card *card)
+ {
+ 	int ret;
+ 	u8 ctrl;
+diff --color -u -r a/drivers/mmc/core/sdio_ops.c b/drivers/mmc/core/sdio_ops.c
+--- a/drivers/mmc/core/sdio_ops.c
++++ b/drivers/mmc/core/sdio_ops.c
+@@ -13,6 +13,7 @@
+ #include <linux/mmc/sdio.h>
+ 
+ #include "core.h"
++#include "card.h"
+ #include "sdio_ops.h"
+ 
+ int mmc_send_io_op_cond(struct mmc_host *host, u32 ocr, u32 *rocr)
+@@ -111,7 +112,7 @@
+ 	return mmc_io_rw_direct_host(card->host, write, fn, addr, in, out);
+ }
+ 
+-int mmc_io_rw_extended(struct mmc_card *card, int write, unsigned fn,
++static int mmc_io_rw_extended_once(struct mmc_card *card, int write, unsigned fn,
+ 	unsigned addr, int incr_addr, u8 *buf, unsigned blocks, unsigned blksz)
+ {
+ 	struct mmc_request mrq = {};
+@@ -197,6 +198,36 @@
+ 		sg_free_table(&sgtable);
+ 
+ 	return err;
++}
++
++/*
++ * A board whose DAT1..DAT3 do not all carry what the host sends (an X96 Mini, Q6X V2.3, seen so)
++ * answers CMD52 as ever, lets itself be read, and refuses every write on its CRC, at any clock:
++ * its card is unusable on four data lines and whole on one. So the first write of a card on four
++ * lines decides: refused on its CRC, the card is spoken to on DAT0 alone from then on (slower,
++ * and it works) and the write sent again, which the card had not taken. Once a write has passed
++ * on four lines they are known whole, and a later CRC error is the caller's, as ever.
++ */
++int mmc_io_rw_extended(struct mmc_card *card, int write, unsigned fn,
++	unsigned addr, int incr_addr, u8 *buf, unsigned blocks, unsigned blksz)
++{
++	int err = mmc_io_rw_extended_once(card, write, fn, addr, incr_addr, buf,
++					  blocks, blksz);
++
++	if (!write || !mmc_card_sdio(card) || mmc_card_sdio_wide_whole(card) ||
++	    card->host->ios.bus_width != MMC_BUS_WIDTH_4)
++		return err;
++	if (err != -EILSEQ) {
++		if (!err)
++			mmc_card_set_sdio_wide_whole(card);
++		return err;
++	}
++	pr_warn("%s: the card's first write on four data lines fails on its CRC: one line\n",
++		mmc_hostname(card->host));
++	if (sdio_disable_wide(card) || card->host->ios.bus_width != MMC_BUS_WIDTH_1)
++		return err;
++	return mmc_io_rw_extended_once(card, write, fn, addr, incr_addr, buf,
++				       blocks, blksz);
+ }
+ 
+ int sdio_reset(struct mmc_host *host)
+diff --color -u -r a/drivers/mmc/core/sdio_ops.h b/drivers/mmc/core/sdio_ops.h
+--- a/drivers/mmc/core/sdio_ops.h
++++ b/drivers/mmc/core/sdio_ops.h
+@@ -21,6 +21,7 @@
+ int mmc_io_rw_extended(struct mmc_card *card, int write, unsigned fn,
+ 	unsigned addr, int incr_addr, u8 *buf, unsigned blocks, unsigned blksz);
+ int sdio_reset(struct mmc_host *host);
++int sdio_disable_wide(struct mmc_card *card);
+ void sdio_irq_work(struct work_struct *work);
+ 
+ static inline bool sdio_is_io_busy(u32 opcode, u32 arg)
