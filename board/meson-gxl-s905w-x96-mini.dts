@@ -12,3 +12,12 @@
 	compatible = "x96,x96-mini", "amlogic,p281", "amlogic,s905w", "amlogic,meson-gxl";
 	model = "X96 Mini";
 };
+
+/*
+ * The Wi-Fi's SDIO bus: the card's interrupt taken by the host (DAT1), where the SDIO core
+ * otherwise asks the card for it every few milliseconds: a fifth more through the SSV6051
+ * (21 Mbit/s to a phone against 16.5 on one data line), and what it has to say heard at once.
+ */
+&sd_emmc_a {
+	cap-sdio-irq;
+};
