@@ -35,7 +35,9 @@ send() {
 echo "$(date +%T) the system"
 send "$squash" /data/system/rootfs.squashfs
 echo "$(date +%T) the boot partition"
-box 'mkdir -p /run/x96-boot && { mountpoint -q /run/x96-boot || mount -t vfat /dev/disk/by-label/X96-BOOT /run/x96-boot; }'
+# the boot partition of the medium the system runs from (its data partition is the second, bin/sd.sh):
+# a box may carry both labels twice, on its eMMC and on a card in the slot
+box 'mkdir -p /run/x96-boot && { mountpoint -q /run/x96-boot || { d=$(awk "\$2 == \"/data\" { print \$1 }" /proc/mounts) && mount -t vfat "${d%2}1" /run/x96-boot; }; }'
 send "$B/linux/Image" /run/x96-boot/sbx/Image
 send "$B/linux/meson-gxl-s905w-x96-mini.dtb" /run/x96-boot/sbx/dtb
 send "$B/initramfs.cpio.gz" /run/x96-boot/sbx/ramdisk

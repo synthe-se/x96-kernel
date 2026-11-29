@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The initramfs (newc cpio, gzip, reproducible), static BusyBox: it starts the system from the SD
-card's data partition (a squashfs under a tmpfs). Asked for a rescue (x96.rescue on the command
+"""The initramfs (newc cpio, gzip, reproducible), static BusyBox: it starts the system from the
+data partition (a squashfs under a tmpfs) of the medium the bootloader loaded it from, the SD card
+or the eMMC. Asked for a rescue (x96.rescue on the command
 line), or when the system cannot start: Ethernet at the address given (a direct cable to the
 Mac), a root shell on telnet 2323, and on the TV what the box sees of itself; the rescue writes
 nothing.
@@ -55,11 +56,29 @@ rescue() {
 say "initramfs up, $(uname -r)"
 grep -qw x96.rescue /proc/cmdline && rescue "asked for"
 
-# The system: the SD card's data partition (label x96-data), its squashfs read-only under a tmpfs
-# that takes the writes; the data partition stays mounted at /data. Nothing here writes the card
-# but the directories the system keeps there.
+# The system: the data partition (label x96-data), its squashfs read-only under a tmpfs that takes
+# the writes; the data partition stays mounted at /data. Nothing here writes the medium but the
+# directories the system keeps there.
+# A box may carry the label twice, on its eMMC and on an SD card in the slot: the bootloader that
+# tries both (the card first) says where it loaded this from (x96.boot=mmcblkN, its `mmc N`: the
+# board's device tree numbers them alike), and the system is that medium's. A bootloader that
+# knows one medium says nothing: the first partition with the label, as there is one.
+boot=""
+for w in $(cat /proc/cmdline); do case "$w" in x96.boot=*) boot=${w#x96.boot=} ;; esac; done
 dev=""
-for i in $(seq 1 50); do dev=$(findfs LABEL=x96-data 2>/dev/null) && break; sleep 0.1; done
+for i in $(seq 1 50); do
+  if [ -n "$boot" ]; then
+    for p in /dev/"$boot"p*; do
+      [ -b "$p" ] && blkid "$p" 2>/dev/null | grep -q 'LABEL="x96-data"' && dev=$p && break
+    done
+  else
+    dev=$(findfs LABEL=x96-data 2>/dev/null)
+  fi
+  [ -n "$dev" ] && break
+  sleep 0.1
+done
+# the medium named carries no system: another's, rather than none
+[ -n "$dev" ] || dev=$(findfs LABEL=x96-data 2>/dev/null)
 [ -n "$dev" ] || rescue "no partition labelled x96-data"
 mkdir -p /data /lower /rw /newroot
 mount -t ext4 -o noatime "$dev" /data || rescue "$dev does not mount"
