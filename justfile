@@ -47,6 +47,10 @@ sd name="base":
 install:
     bin/install.sh
 
+# The eMMC made the box's own medium, from a box running off its card (`just sd`'s image): our bootloader, the card's layout and system; without a card the box then starts on its eMMC.
+emmc:
+    bin/emmc.sh
+
 # A running box brought up to what was built, over SSH, then restarted: `just update <name>`.
 update name="base":
     bin/update.sh {{name}}

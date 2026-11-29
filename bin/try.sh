@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The kernel and the bring-up initramfs tried from RAM: nothing is written to the box.
-# The X96's own bootloader (ours, on its eMMC) finds no SD card, so it waits in fastboot on the USB
+# The X96's own bootloader (ours, on its eMMC) finds no SD card (nor, on a box whose eMMC carries a
+# system, bin/emmc.sh, its boot files there), so it waits in fastboot on the USB
 # cable to this Mac; fastboot puts the command line, the device tree, the initramfs and the kernel
 # in RAM, then booti. The box answers on the direct cable to this Mac (X96_IP, 192.168.2.77; telnet 2323): what it
 # says of itself lands in build/logs/.

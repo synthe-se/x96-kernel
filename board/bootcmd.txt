@@ -1,0 +1,14 @@
+# The bootloader's boot command (U-Boot's CONFIG_BOOTCOMMAND, the line below as it is), for the
+# record: the bootloader itself is not built here. Mainline U-Boot 2026.10, libretech-cc's
+# configuration (HDMI lit from the EDID, fastboot over USB, no environment kept), over the X96
+# Mini's own BL2/BL30/BL31 (the vendor's, taken from the box, so not published), packed with
+# gxlimg as the ROM expects it at sector 1 of the eMMC or of a card: $X96_HOME/boot/fip.bin,
+# checked against board/fip.sha256 by bin/emmc.sh.
+# It tries the SD card (mmc 0) then the eMMC (mmc 1): where it finds sbx/env.txt on the first
+# partition, it takes the command line from it, says on it which medium this is
+# (x96.boot=mmcblkN, for the initramfs: boot/initramfs.py) and in sbxdev (for the splash:
+# board/splash.env), runs sbxpre, then loads sbx/dtb, sbx/ramdisk and sbx/Image and starts them.
+# Neither has them: it waits in fastboot on the USB cable (bin/try.sh).
+# The bootloader before this one (on the boxes made before the eMMC was used) knows the card
+# alone and says nothing of the medium.
+echo x96: boot from the SD card, else from the eMMC; for d in 0 1; do setenv sbxdev ${d}; if load mmc ${d}:1 0x8000000 sbx/env.txt; then env import -t 0x8000000 ${filesize}; setenv bootargs ${bootargs} x96.boot=mmcblk${d}; run sbxpre; if load mmc ${d}:1 0x1000000 sbx/dtb; then if load mmc ${d}:1 0x3000000 sbx/ramdisk; then setenv rdsize ${filesize}; if load mmc ${d}:1 0x1080000 sbx/Image; then booti 0x1080000 0x3000000:${rdsize} 0x1000000; fi; fi; fi; fi; done; echo x96: no boot files on the SD card nor on the eMMC, waiting in fastboot; while true; do fastboot usb 0; done
