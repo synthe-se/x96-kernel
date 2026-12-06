@@ -14,7 +14,7 @@ set -euo pipefail
 . "$(dirname "$0")/docker.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION=7.3.6
+VERSION=7.3.7
 SRC="${X96_HOME:-$HOME/x96-box}/src"
 OUT="$REPO/build/linux"
 VOLUME=x96-linux-$VERSION
