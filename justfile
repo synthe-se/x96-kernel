@@ -31,9 +31,9 @@ on +command:
 image *product:
     bin/system.sh {{product}}
 
-# The boot splash, a picture (SVG, PNG) centred on a ground, a frame per HDMI mode: build/splash (for sd, update).
-splash picture ground="#151a21":
-    python3 -I boot/splash.py "{{picture}}" build/splash --ground="{{ground}}"
+# The boot splash, a picture (SVG, PNG; Synthèse's S if none is given) centred on a ground, `height` of the screen's high, a frame per HDMI mode: build/splash (for sd, update).
+splash picture="board/splash.svg" ground="#151a21" height="0.5":
+    python3 -I boot/splash.py "{{picture}}" build/splash --ground="{{ground}}" --height="{{height}}"
 
 # The boot splash tried from RAM (SD card out, USB cable in): the box and the card untouched.
 splash-try mode="780x438":

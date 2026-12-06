@@ -15,10 +15,10 @@ Out, in <out dir>:
   preview.png       the 1920x1080 frame, to look at
   bmp/<w>x<h>.bmp   with --bmp: 24-bit BMPs, for a U-Boot rebuilt with CONFIG_CMD_BMP (splashimage)
 
-The picture is drawn `--height` of the frame's height high (16 % by default),
+The picture is drawn `--height` of the frame's height high (half of it by default),
 rendered by rsvg-convert (a PNG is wrapped in an SVG to be scaled the same way).
 
-usage: splash.py <picture.svg|.png> <out dir> [--ground #151a21] [--height 0.16] [--bmp]
+usage: splash.py <picture.svg|.png> <out dir> [--ground #151a21] [--height 0.5] [--bmp]
 """
 import base64
 import gzip
@@ -158,7 +158,7 @@ def main(argv):
     picture, out = args
     ground = opts.get("ground", "#151a21").lstrip("#")
     ground = tuple(int(ground[i:i + 2], 16) for i in (0, 2, 4))
-    share = float(opts.get("height", "0.16"))
+    share = float(opts.get("height", "0.5"))
     if not shutil.which("rsvg-convert"):
         sys.exit("rsvg-convert is missing (brew install librsvg)")
     shutil.rmtree(out, ignore_errors=True)

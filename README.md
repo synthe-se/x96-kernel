@@ -54,11 +54,13 @@ just update          # a running box brought up to what was built, over SSH
 held (the vendor's Android) is lost**; its bootloader area, its `reserved` partition and its boot
 partitions are kept first in `$X96_HOME/backups/`.
 
-`just splash <picture>` makes the boot splash's frames, `just splash-try` tries one from RAM.
+`just splash [picture]` makes the boot splash's frames (Synthèse's S, `board/splash.svg`, when no
+picture is given), `just splash-try` tries one from RAM.
 
 Each script says at its top what it does, what it writes and what it leaves alone.
 
 ## Licence
 
-MIT (see `LICENCE`) for what is ours here. The patches in `board/patches/` apply to Linux
+MIT (see `LICENCE`) for what is ours here; `board/splash.svg` is Synthèse's mark, there as the
+default splash and not under that licence. The patches in `board/patches/` apply to Linux
 and follow its licence (GPL-2.0); the device tree says its own in its first line.
